@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "prompts",
+  "prompts": [
+    {
+      "id": "ssh-config",
+      "path": "ssh-config.md",
+      "tags": ["ssh", "config"],
+      "description": "Draft an SSH config block for a host alias."
+    }
+  ]
+}
