@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=../lib/prompts.sh
+. "$SCRIPT_DIR/../lib/prompts.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: prompts-init [options]
+
+Options:
+  --dir PATH       target directory (default: $HOME/.prompts)
+  --preset NAME    starter prompt preset (default: ssh-configs)
+  --force          rewrite generated files
+  -h, --help       show this help
+USAGE
+}
+
+dir=${PROMPTS_DIR:-"$HOME/.prompts"}
+preset=ssh-configs
+force=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dir)
+      prompts_need_value "$1" "${2:-}"
+      dir=$2
+      shift 2
+      ;;
+    --preset)
+      prompts_need_value "$1" "${2:-}"
+      preset=$2
+      shift 2
+      ;;
+    --force)
+      force=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      prompts_die "unknown option: $1"
+      ;;
+  esac
+done
+
+[ "$preset" = "ssh-configs" ] || prompts_die "unsupported preset: $preset"
+[ -n "$dir" ] || prompts_die "empty prompt directory"
+
+mkdir -p "$dir"
+manifest=$dir/manifest.json
+prompt=$dir/ssh-config.md
+
+if [ "$force" -eq 1 ] || [ ! -f "$manifest" ]; then
+  prompts_write_manifest "$dir"
+  printf 'wrote %s\n' "$manifest"
+else
+  printf 'kept %s\n' "$manifest"
+fi
+
+if [ "$force" -eq 1 ] || [ ! -f "$prompt" ]; then
+  prompts_write_ssh_prompt "$prompt"
+  printf 'wrote %s\n' "$prompt"
+else
+  printf 'kept %s\n' "$prompt"
+fi
+
+printf 'scaffold: %s\n' "$dir"
