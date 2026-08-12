@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=../lib/prompts.sh
+. "$SCRIPT_DIR/../lib/prompts.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: prompts-lint [options]
+
+Options:
+  --dir PATH       prompt directory (default: ./prompts)
+  -h, --help       show this help
+USAGE
+}
+
+dir=./prompts
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dir)
+      prompts_need_value "$1" "${2:-}"
+      dir=$2
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      prompts_die "unknown option: $1"
+      ;;
+  esac
+done
+
+[ -d "$dir" ] || prompts_die "missing directory: $dir"
+manifest=$dir/manifest.json
+[ -f "$manifest" ] || prompts_die "missing manifest: $manifest"
+command -v python3 >/dev/null 2>&1 || prompts_die "python3 is required"
+
+python3 - "$manifest" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest_path = pathlib.Path(sys.argv[1])
+errors = []
+
+try:
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as exc:
+    print(f"error: {exc}")
+    sys.exit(1)
+
+if data.get("version") != 1:
+    errors.append("version must be 1")
+prompts = data.get("prompts")
+if not isinstance(prompts, list):
+    errors.append("prompts must be a list")
+    prompts = []
+
+seen = set()
+for index, item in enumerate(prompts, start=1):
+    label = f"prompt {index}"
+    if not isinstance(item, dict):
+        errors.append(f"{label}: entry must be an object")
+        continue
+    prompt_id = item.get("id")
+    rel_path = item.get("path")
+    tags = item.get("tags")
+    description = item.get("description")
+    if not isinstance(prompt_id, str) or not prompt_id:
+        errors.append(f"{label}: missing id")
+    elif prompt_id in seen:
+        errors.append(f"{label}: duplicate id {prompt_id}")
+    else:
+        seen.add(prompt_id)
+    if not isinstance(rel_path, str) or not rel_path:
+        errors.append(f"{label}: missing path")
+        continue
+    if rel_path.startswith("/") or ".." in pathlib.PurePosixPath(rel_path).parts:
+        errors.append(f"{label}: path must stay inside the prompt directory")
+        continue
+    if not isinstance(tags, list) or not all(isinstance(tag, str) and tag for tag in tags):
+        errors.append(f"{label}: tags must be a list of strings")
+    if not isinstance(description, str) or len(description.strip()) < 8:
+        errors.append(f"{label}: description is too short")
+    prompt_path = manifest_path.parent / rel_path
+    if not prompt_path.is_file():
+        errors.append(f"{label}: missing file {rel_path}")
+        continue
+    if len(prompt_path.read_text(encoding="utf-8").strip()) < 40:
+        errors.append(f"{label}: prompt body is too short")
+
+if errors:
+    for error in errors:
+        print(f"error: {error}")
+    sys.exit(1)
+
+print(f"lint ok: {manifest_path.parent} ({len(prompts)} prompt)")
+PY
