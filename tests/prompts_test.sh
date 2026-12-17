@@ -38,6 +38,21 @@ before=$(cat "$TMPDIR/prompts/manifest.json")
 after=$(cat "$TMPDIR/prompts/manifest.json")
 [ "$before" = "$after" ] || fail "initializer is not idempotent"
 
+python3 - "$TMPDIR/prompts/manifest.json" <<'PY'
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text(encoding="utf-8"))
+data["prompts"].append(dict(data["prompts"][0]))
+path.write_text(json.dumps(data), encoding="utf-8")
+PY
+
+if "$ROOT/bin/prompts-lint" --dir "$TMPDIR/prompts" >/dev/null 2>&1; then
+  fail "linter accepted duplicate ids"
+fi
+
 printf '{broken json' > "$TMPDIR/prompts/manifest.json"
 if "$ROOT/bin/prompts-lint" --dir "$TMPDIR/prompts" >/dev/null 2>&1; then
   fail "linter accepted broken JSON"
